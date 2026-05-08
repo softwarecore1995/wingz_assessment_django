@@ -142,7 +142,7 @@ ORDER BY 1, 2;
 ## Tests
 
 ```bash
-python manage.py test
+python manage.py test rides.tests
 ```
 
 Includes a check that the ride list uses **three `SELECT`s total** (count + rides + prefetched events), not N+1.
