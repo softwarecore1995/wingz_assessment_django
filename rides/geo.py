@@ -3,7 +3,14 @@
 from django.db import connection
 from django.db.models import FloatField
 from django.db.models.expressions import RawSQL
-from rest_framework.exceptions import ValidationError
+from rides.exceptions import BadQueryParameters
+
+
+def _validate_gps(lat: float, lon: float) -> None:
+    if not (-90.0 <= lat <= 90.0):
+        raise BadQueryParameters({"lat": "Latitude must be between -90 and 90."})
+    if not (-180.0 <= lon <= 180.0):
+        raise BadQueryParameters({"lon": "Longitude must be between -180 and 180."})
 
 
 def annotate_pickup_distance_km(queryset, lat: float, lon: float):
@@ -11,8 +18,10 @@ def annotate_pickup_distance_km(queryset, lat: float, lon: float):
     Haversine distance in km from (lat, lon) to each ride's pickup point.
     Implemented with PostgreSQL for tractable performance on large tables.
     """
+    _validate_gps(lat, lon)
+
     if connection.vendor != "postgresql":
-        raise ValidationError(
+        raise BadQueryParameters(
             {
                 "detail": (
                     "Distance ordering requires PostgreSQL. "

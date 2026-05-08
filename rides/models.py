@@ -76,6 +76,9 @@ class Ride(models.Model):
             models.Index(fields=("status", "pickup_time")),
         ]
 
+    def __str__(self):
+        return f"Ride {self.pk} ({self.status})"
+
 
 class RideEvent(models.Model):
     id_ride_event = models.BigAutoField(primary_key=True)
@@ -93,3 +96,6 @@ class RideEvent(models.Model):
         indexes = [
             models.Index(fields=("ride", "-created_at")),
         ]
+
+    def __str__(self):
+        return f"Event {self.pk} on ride {self.ride_id}"

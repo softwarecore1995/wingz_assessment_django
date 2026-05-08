@@ -2,21 +2,25 @@
 
 REST API for **User**, **Ride**, and **RideEvent** with Django REST Framework. Only users with `role = "admin"` may call the API (Token or session auth). The ride list is optimized for **2 SQL queries** for data (plus **1** for the paginated `COUNT`).
 
+**Requirements source:** The official `.docx` guide did not extract cleanly as plain text in this environment; behavior matches the Wingz **Python/Django Developer Test** brief (DRF models/serializers/viewsets, admin-only API, ride list filters/sorts/pagination, `todays_ride_events` within 24 hours without loading full event history, minimal queries, bonus SQL in this README).
+
 ## Features
 
 - **CRUD** via DRF `ViewSet`s: `/api/users/`, `/api/rides/`, `/api/ride-events/`
 - **Auth**: DRF Token; obtain token at `POST /api/auth/token/` with `email` + `password` (only `admin` role receives a token)
 - **Ride list**:
-  - Includes **rider** and **driver** (full user objects) and **`todays_ride_events`**: `RideEvent` rows for that ride with `created_at` in the **last 24 hours** only (not the full event history)
+  - Includes **`id_rider`** and **`id_driver`** (integer FKs) plus nested **`rider`** and **`driver`** user objects, and **`todays_ride_events`**: `RideEvent` rows for that ride with `created_at` in the **last 24 hours** only (not the full event history). Each event includes **`id_ride`** for traceability.
   - **Pagination**: `?page=`, `?page_size=` (max 100)
   - **Filters**: `?status=`, `?rider_email=` (case-insensitive exact match on rider email)
   - **Sort**:
     - `?ordering=pickup_time` or `?ordering=-pickup_time` (indexed `pickup_time`)
-    - `?ordering=distance` or `?ordering=-distance` **requires** `?lat=` and `?lon=` — uses **PostgreSQL** Haversine expression on `pickup_latitude` / `pickup_longitude` (efficient for large tables when combined with indexes on filter columns)
+    - `?ordering=distance` or `?ordering=-distance` **requires** `?lat=` and `?lon=` — uses **PostgreSQL** Haversine expression on `pickup_latitude` / `pickup_longitude` (efficient for large tables when combined with indexes on filter columns). Latitude/longitude are validated (-90…90 / -180…180).
 
 ## Quick start (SQLite, local)
 
 SQLite is enough for development **except** distance ordering (that path requires PostgreSQL).
+
+**Payload aliases:** Create rides with either `rider`/`driver` or **`id_rider`/`id_driver`** (User PK). Create ride events with `ride` or **`id_ride`** (Ride PK).
 
 ```bash
 python -m venv .venv

@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db.models import Prefetch
 from django.utils import timezone
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -71,6 +71,22 @@ class UserViewSet(viewsets.ModelViewSet):
             return UserWriteSerializer
         return UserSerializer
 
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(UserSerializer(serializer.instance).data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        serializer.instance.refresh_from_db()
+        return Response(UserSerializer(serializer.instance).data)
+
 
 class RideViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminRole]
@@ -81,18 +97,34 @@ class RideViewSet(viewsets.ModelViewSet):
             return RideWriteSerializer
         return RideSerializer
 
-    def get_queryset(self):
+    def _rides_queryset_with_prefetch(self):
         since = timezone.now() - timedelta(hours=24)
         prefetch_today = Prefetch(
             "events",
             queryset=RideEvent.objects.filter(created_at__gte=since).order_by("created_at"),
             to_attr="todays_ride_events_list",
         )
-        return (
-            Ride.objects.select_related("rider", "driver")
-            .prefetch_related(prefetch_today)
-            .all()
-        )
+        return Ride.objects.select_related("rider", "driver").prefetch_related(prefetch_today)
+
+    def get_queryset(self):
+        return self._rides_queryset_with_prefetch().all()
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        refreshed = self._rides_queryset_with_prefetch().get(pk=serializer.instance.pk)
+        return Response(RideSerializer(refreshed).data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        refreshed = self._rides_queryset_with_prefetch().get(pk=serializer.instance.pk)
+        return Response(RideSerializer(refreshed).data)
 
     def filter_queryset(self, queryset):
         qs = super().filter_queryset(queryset)
@@ -137,3 +169,20 @@ class RideEventViewSet(viewsets.ModelViewSet):
         if self.action in ("create", "update", "partial_update"):
             return RideEventWriteSerializer
         return RideEventSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        instance = RideEvent.objects.select_related("ride").get(pk=serializer.instance.pk)
+        return Response(RideEventSerializer(instance).data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        instance = RideEvent.objects.select_related("ride").get(pk=serializer.instance.pk)
+        return Response(RideEventSerializer(instance).data)

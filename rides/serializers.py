@@ -62,20 +62,45 @@ class UserWriteSerializer(serializers.ModelSerializer):
 
 
 class RideEventSerializer(serializers.ModelSerializer):
+    id_ride = serializers.IntegerField(source="ride_id", read_only=True)
+
     class Meta:
         model = RideEvent
-        fields = ["id_ride_event", "description", "created_at"]
+        fields = ["id_ride_event", "id_ride", "description", "created_at"]
         read_only_fields = fields
 
 
 class RideEventWriteSerializer(serializers.ModelSerializer):
+    """Accept `ride` or schema-aligned `id_ride` (same FK)."""
+
+    id_ride = serializers.PrimaryKeyRelatedField(
+        queryset=Ride.objects.all(),
+        source="ride",
+        write_only=True,
+        required=False,
+    )
+
     class Meta:
         model = RideEvent
-        fields = ["id_ride_event", "ride", "description", "created_at"]
+        fields = ["id_ride_event", "ride", "id_ride", "description", "created_at"]
         read_only_fields = ["id_ride_event"]
+        extra_kwargs = {"ride": {"required": False}}
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            return attrs
+        if attrs.get("ride") is None:
+            raise serializers.ValidationError(
+                {"ride": "Provide `ride` or `id_ride` (ride primary key)."},
+            )
+        return attrs
 
 
 class RideSerializer(serializers.ModelSerializer):
+    """Assessment shape: nested users plus explicit foreign-key ids."""
+
+    id_rider = serializers.IntegerField(source="rider_id", read_only=True)
+    id_driver = serializers.IntegerField(source="driver_id", read_only=True)
     rider = UserSerializer(read_only=True)
     driver = UserSerializer(read_only=True)
     todays_ride_events = RideEventSerializer(
@@ -89,6 +114,8 @@ class RideSerializer(serializers.ModelSerializer):
         fields = [
             "id_ride",
             "status",
+            "id_rider",
+            "id_driver",
             "rider",
             "driver",
             "pickup_latitude",
@@ -106,6 +133,21 @@ class RideSerializer(serializers.ModelSerializer):
 
 
 class RideWriteSerializer(serializers.ModelSerializer):
+    """POST/PATCH accept `rider`/`driver` or schema-aligned `id_rider`/`id_driver` (User PK)."""
+
+    id_rider = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        source="rider",
+        write_only=True,
+        required=False,
+    )
+    id_driver = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        source="driver",
+        write_only=True,
+        required=False,
+    )
+
     class Meta:
         model = Ride
         fields = [
@@ -113,6 +155,8 @@ class RideWriteSerializer(serializers.ModelSerializer):
             "status",
             "rider",
             "driver",
+            "id_rider",
+            "id_driver",
             "pickup_latitude",
             "pickup_longitude",
             "dropoff_latitude",
@@ -120,3 +164,19 @@ class RideWriteSerializer(serializers.ModelSerializer):
             "pickup_time",
         ]
         read_only_fields = ["id_ride"]
+        extra_kwargs = {"rider": {"required": False}, "driver": {"required": False}}
+
+    def validate(self, attrs):
+        if self.instance is None:
+            rider = attrs.get("rider")
+            driver = attrs.get("driver")
+            if rider is None or driver is None:
+                raise serializers.ValidationError(
+                    {
+                        "detail": (
+                            "Create requires rider and driver: use `rider`/`driver` "
+                            "or `id_rider`/`id_driver` with User primary keys."
+                        ),
+                    },
+                )
+        return attrs

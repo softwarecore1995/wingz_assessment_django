@@ -37,5 +37,19 @@ class UserAdmin(BaseUserAdmin):
     )
 
 
-admin.site.register(Ride)
-admin.site.register(RideEvent)
+@admin.register(Ride)
+class RideAdmin(admin.ModelAdmin):
+    list_display = ("id_ride", "status", "pickup_time", "rider", "driver")
+    search_fields = ("status", "rider__email", "driver__email")
+    autocomplete_fields = ("rider", "driver")
+
+
+@admin.register(RideEvent)
+class RideEventAdmin(admin.ModelAdmin):
+    """Ride FK appears as 'Ride'; datetime widget shows Date + Time (still one field)."""
+
+    list_display = ("id_ride_event", "ride", "description", "created_at")
+    list_filter = ("description",)
+    search_fields = ("description",)
+    autocomplete_fields = ("ride",)
+    fields = ("ride", "description", "created_at")
