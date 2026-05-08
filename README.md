@@ -124,7 +124,12 @@ WITH per_ride AS (
 )
 SELECT
     to_char(p.dropoff_at, 'YYYY-MM') AS month,
-    trim(both ' ' FROM coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) AS driver,
+    trim(
+        both ' '
+        FROM coalesce(u.first_name, '')
+            || ' '
+            || left(coalesce(u.last_name, ''), 1)
+    ) AS driver,
     COUNT(*) AS count_of_trips_over_1_hr
 FROM per_ride AS p
 JOIN rides_user AS u ON u.id_user = p.id_driver
