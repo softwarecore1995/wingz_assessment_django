@@ -1,15 +1,29 @@
-# Wingz ride API (Django assessment)
+# Wingz ride API (Django REST Framework)
 
-REST API for **User**, **Ride**, and **RideEvent** with Django REST Framework. Only users with `role = "admin"` may call the API (Token or session auth). The ride list is optimized for **2 SQL queries** for data (plus **1** for the paginated `COUNT`).
+This repository implements the **Django REST API** portion of the **Wingz Software Engineer (Django + React Native)** assessment (`Wingz_Assessment_Guide_Professional.docx`). The graded objective in that guide is a **RESTful API** for ride information; this repository does not include a React Native client.
 
-**Requirements source:** The official `.docx` guide did not extract cleanly as plain text in this environment; behavior matches the Wingz **Python/Django Developer Test** brief (DRF models/serializers/viewsets, admin-only API, ride list filters/sorts/pagination, `todays_ride_events` within 24 hours without loading full event history, minimal queries, bonus SQL in this README).
+REST API for **User**, **Ride**, and **RideEvent** with Django REST Framework. Only users with `role = "admin"` may call the API (Token or session auth). The ride list is optimized for **two `SELECT` queries** for row data (plus **one** for the paginated `COUNT`).
+
+## Guide requirements (traceability)
+
+| Requirement | Implementation |
+|---------------|----------------|
+| DRF models: Ride, User, RideEvent | `rides/models.py` — table/column names aligned with the guide (`rides_ride`, `rides_user`, `rides_rideevent`, `id_ride`, `id_user`, `id_ride_event`, etc.). |
+| Serializers + JSON | `rides/serializers.py` |
+| ViewSets + CRUD | `rides/views.py`, `rides/urls.py` — `/api/users/`, `/api/rides/`, `/api/ride-events/` |
+| Only `admin` role may use the API | `rides/permissions.IsAdminRole` (default in `config/settings.py`); token endpoint rejects non-admins (`AdminObtainAuthToken`). |
+| Ride list: riders/drivers, events, pagination | Each ride includes `id_rider`, `id_driver`, nested `rider` and `driver`, and **`todays_ride_events`** (events in the **last 24 hours** only). Pagination: `?page=`, `?page_size=` (max 100). |
+| Filters: status, rider email | `?status=`, `?rider_email=` (case-insensitive exact match on rider email) via `rides/filters.py`. |
+| Sort: `pickup_time` and distance to a GPS point | `?ordering=pickup_time` / `-pickup_time`; `?ordering=distance` / `-distance` **requires** `?lat=` and `?lon=` — Haversine in **PostgreSQL** (`rides/geo.py`) so ordering and pagination stay in the database. |
+| No full `RideEvent` history in list SQL | `Prefetch` + `to_attr=todays_ride_events_list` with `created_at__gte(now - 24h)`; serializer reads only that list. |
+| Query budget for ride list | `select_related("rider", "driver")` + one batched prefetch for last-24-hour events → **2 row queries + 1 count** (see tests). |
 
 ## Features
 
 - **CRUD** via DRF `ViewSet`s: `/api/users/`, `/api/rides/`, `/api/ride-events/`
 - **Auth**: DRF Token; obtain token at `POST /api/auth/token/` with `email` + `password` (only `admin` role receives a token)
 - **Ride list**:
-  - Includes **`id_rider`** and **`id_driver`** (integer FKs) plus nested **`rider`** and **`driver`** user objects, and **`todays_ride_events`**: `RideEvent` rows for that ride with `created_at` in the **last 24 hours** only (not the full event history). Each event includes **`id_ride`** for traceability.
+  - **`todays_ride_events`**: `RideEvent` rows for that ride with `created_at` in the **last 24 hours** only (not the full event history). Each event includes **`id_ride`** for traceability.
   - **Pagination**: `?page=`, `?page_size=` (max 100)
   - **Filters**: `?status=`, `?rider_email=` (case-insensitive exact match on rider email)
   - **Sort**:
@@ -72,7 +86,7 @@ python manage.py migrate
 python manage.py bootstrap_admin
 ```
 
-## Design / performance
+## Design, performance, and implementation challenges
 
 ### Query budget (ride list)
 
@@ -83,23 +97,36 @@ With pagination and the default `RideViewSet` queryset:
 3. **One `SELECT`** for **`Prefetch`** of events with  
    `RideEvent.objects.filter(created_at__gte=now-24h)` into `todays_ride_events_list`.
 
-So **2 queries for rows** + **1 for count** (as required). We never load all `RideEvent` rows for a ride in SQL—only the last-24h subset.
+So **two queries for rows** + **one for count** (as required). We never load all `RideEvent` rows for a ride in SQL—only the last-24h subset.
 
 ### Sorting at scale
 
 - **`pickup_time`**: order uses the indexed column; filters (`status`, `rider__email`) keep the scan selective.
-- **`distance`**: PostgreSQL computes Haversine distance in SQL (`RawSQL` annotation) so ordering and pagination happen in the database. Because we cannot add a generated column in this exercise, a **materialized distance column** or **PostGIS** would be the next step in production.
+- **`distance`**: PostgreSQL computes Haversine distance in SQL (`RawSQL` annotation) so ordering and pagination happen in the database. The guide notes that storing distance on `Ride` would be ideal in production; without schema changes, annotating per request is the practical approach (with PostgreSQL as the documented backend for this sort).
 
 ### Authentication
 
 `rides.permissions.IsAdminRole` is the global default for DRF. Users authenticate as usual; only `role == "admin"` passes.
 
+### Implementation challenges (notes for reviewers)
+
+- **Distance on SQLite**: Haversine ordering is implemented only for PostgreSQL to keep SQL semantics and performance predictable; local SQLite runs use pickup-time ordering instead, and the API returns a **400** with a clear message if `ordering=distance` is used without PostgreSQL.
+- **`todays_ride_events` vs. full history**: Exposing only a 24-hour window while keeping serializers intuitive is done with a **named prefetch `to_attr`** so the list view never touches the full `events` relation in ORM code paths used for the ride list.
+- **Bonus SQL**: Trip duration is derived from **pickup** and **dropoff** `RideEvent` rows (`Status changed to pickup` / `Status changed to dropoff`) as described in the guide; we do not assume extra columns on `rides_ride`.
+
+## Submission checklist (from the guide)
+
+- Source in version control (e.g. GitHub).
+- Meaningful commit history (maintained by the author).
+- This README: setup instructions, design notes, and challenges (above).
+- Bonus SQL for trips longer than one hour, by month and driver (below).
+
 ## Bonus SQL — trips longer than 1 hour, by month and driver
 
-Assumption: pickup and dropoff are recorded as `RideEvent` rows with descriptions **`Status changed to pickup`** and **`Status changed to dropoff`**.  
-Per ride, we take the **earliest pickup** and **latest dropoff** timestamps. Duration is `dropoff - pickup`. We group by **calendar month of dropoff** and **driver name**.
+Assumption (from the guide): pickup and dropoff are recorded as `RideEvent` rows with descriptions **`Status changed to pickup`** and **`Status changed to dropoff`**.  
+Per ride, we take the **earliest pickup** and **latest dropoff** timestamps. Duration is `dropoff - pickup`. We group by **calendar month of dropoff** and a **short driver label** (first name plus first initial of last name), matching the example shape (e.g. `Chris H`).
 
-Table names match Django defaults: `rides_ride`, `rides_rideevent`, `rides_user`. Driver name is `first_name || ' ' || last_name` (trimmed).
+Table names match Django defaults: `rides_ride`, `rides_rideevent`, `rides_user`.
 
 ```sql
 WITH per_ride AS (
@@ -149,7 +176,7 @@ ORDER BY 1, 2;
 python manage.py test rides.tests
 ```
 
-Includes a check that the ride list uses **three `SELECT`s total** (count + rides + prefetched events), not N+1.
+Includes checks for the ride list **query count** (count + rides + prefetched events) and for **distance ordering** parameter validation.
 
 ## Admin site
 

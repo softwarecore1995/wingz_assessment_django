@@ -71,3 +71,16 @@ class RideListQueryCountTests(TestCase):
             3,
             msg="Expected COUNT + rides JOIN riders/drivers + prefetched events (not N+1).",
         )
+
+    def test_distance_ordering_requires_lat_and_lon(self):
+        response = self.client.get("/api/rides/?ordering=distance")
+        self.assertEqual(response.status_code, 400)
+
+    def test_distance_ordering_on_sqlite_returns_clear_error(self):
+        if connection.vendor == "postgresql":
+            self.skipTest("SQLite-only assertion: distance sort uses PostgreSQL.")
+        response = self.client.get(
+            "/api/rides/?ordering=distance&lat=37.77&lon=-122.42",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("postgresql", str(response.data).lower())
